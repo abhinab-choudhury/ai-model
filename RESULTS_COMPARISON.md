@@ -104,6 +104,36 @@ Bug found in this run: `src/predict.py` demo crashed (double batch
 dimension). Fixed — batches are now passed through unmodified; the demo in
 `run_all.sh` is also non-fatal so a demo failure cannot mask a good run.
 
+### v3-final measured results (uncapped, 57,343 rows, via `./run_all.sh`)
+
+Re-run after the predict fix, **without** `--max-per-language` (all rows):
+57,343 after dedup (BN 29,841 / EN 16,811 / DE 8,551 / HI 1,637 / ES 503).
+Weights: DL 0.1 / SVM 0.85 / NB 0.05; threshold 0.44. DL ran all 12 epochs
+(best val F1-macro ≈0.7204).
+
+| Model | Accuracy | Precision (macro) | Recall (macro) | F1 macro | F1 offensive |
+|---|---|---|---|---|---|
+| LinearSVM | 0.8305 | 0.8224 | 0.7964 | 0.8064 | 0.7380 |
+| ComplementNB | 0.7379 | 0.7246 | 0.7443 | 0.7267 | 0.6712 |
+| CNN-BiLSTM | 0.7405 | 0.7156 | 0.7196 | 0.7174 | 0.6365 |
+| **Ensemble** | **0.8295** | **0.8135** | **0.8089** | **0.8111** | **0.7522** |
+
+Per-language ensemble accuracy: BN 0.8891, DE 0.7789, EN 0.7640,
+ES 0.7400 (test n=50 — noisy), HI 0.7055.
+SVM metrics are bit-identical to the previous v3 run (same seed/data),
+confirming reproducibility; DL varies slightly (GPU nondeterminism).
+
+Demo predictions on new text (all correct):
+EN offensive 0.941 / EN benign 0.120 / HI benign 0.268 /
+DE offensive 0.977 / ES offensive 0.862 / BN benign 0.081.
+
+Interpretation: the TF-IDF LinearSVM carries the ensemble (weight 0.85);
+the from-scratch CNN-BiLSTM is the weak member in a 5-language setting
+(shared 20k vocab/embeddings). Remaining gap to the paper's claimed 0.98
+is **not** closable by tuning alone (see above); the credible next lever
+is pretrained multilingual encoders (e.g. XLM-R / MuRIL for HI+BN), plus
+more/better HI and ES data (official HASOC-HI, full HatEval-ES).
+
 ## For the report/viva
 
 Report Run 1/v2 numbers as *your reproduction*, with a comparison table
