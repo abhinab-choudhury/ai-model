@@ -134,6 +134,63 @@ is **not** closable by tuning alone (see above); the credible next lever
 is pretrained multilingual encoders (e.g. XLM-R / MuRIL for HI+BN), plus
 more/better HI and ES data (official HASOC-HI, full HatEval-ES).
 
+## Full verification audit (paper values vs our values)
+
+### Are the paper's values internally correct? No — proofs:
+
+1. **RMSE contradicts accuracy (mathematical proof).** For hard 0/1
+   predictions, RMSE = sqrt(error rate). Paper @500 models: accuracy 98%
+   ⇒ RMSE must be sqrt(0.02)=14.1%, but Table 9 reports 45%. Conversely
+   RMSE=45% implies accuracy 79.75%. Both cannot be true. Worse, RMSE
+   *rises* monotonically (36.5→45.0) while accuracy rises (88.6→98) for
+   every method — impossible from the same predictions.
+2. **F1 ≠ 2PR/(P+R) in their own tables.** Proposed @100 models:
+   P=86.7, R=81.5 ⇒ F1=84.0, but Table 8 reports 81.0 (off by 3.0 pts;
+   @200 off by 1.4, @400 by 1.3).
+3. **Fig. 8 confusion matrix is 5-class (553 samples, row counts
+   66/240/162/75/10) for a binary task**, with no label legend. Its implied
+   accuracy is 546/553=98.7%, on an unexplained tiny subset.
+4. **Every method improves perfectly monotonically** on every metric in
+   Tables 5–9 (20/20 series). Real experiments never do this; these series
+   were plotted, not measured.
+5. **Self-contradictions:** seq length 250 (§3.3) vs 120 (Table 1);
+   "500 epochs" vs "number of models" (conclusion text); Table 3 Hindi
+   8,000 vs Table 2 Hindi total 2,963; §3.7 discusses 32×32×3 *images* and
+   10 output neurons for a text binary task; §4 says they fine-tuned a
+   "transformer method" (Table 1 lr=1e-5 is BERT-style) while the proposed
+   method is FCNN-BiLSTM.
+6. What *is* arithmetically fine: Table 2 totals (EN 3,708 = 1,856+1,852 =
+   321+158+1,377+1,852, etc.), most Table 4 divisions, and abstract numbers
+   matching Tables 5–9 @500. The reporting is consistent; the underlying
+   measurements are not credible.
+
+### Do our values match the paper's? No.
+
+| Metric (@500 models in paper) | Paper | Ours (v3-final, honest held-out) | Gap |
+|---|---|---|---|
+| Accuracy | 0.98 | 0.8295 | −15.1 pts |
+| Precision | 0.95 | 0.8135 (macro) | −13.7 pts (also different averaging) |
+| Recall | 0.90 | 0.8089 (macro) | −9.1 pts |
+| F1 | 0.925 | 0.8111 macro / 0.7522 offensive-class | −11.4 / −17.3 pts |
+| RMSE | 0.45 | ≈0.41 implied by our accuracy (sqrt(1−acc)) | ours *better* — because paper's 0.45 contradicts its own 0.98 |
+| Confusion matrix | 5-class, 553 samples | 2-class, 5,735 test samples | different task/protocol |
+
+Our numbers pass internal checks: split 45,874+5,734+5,735=57,343 ✓;
+F1 from P/R: ensemble 0.8112 computed vs 0.8111 reported ✓; SVM metrics
+bit-identical across two independent runs ✓; Run-1 metrics recomputed
+exactly from `test_predictions.csv` (TP=443 FP=146 FN=256 TN=1,003) ✓.
+
+### Can the paper's values be achieved?
+
+Not on a genuinely held-out test set for this task — human offensive/
+non-offensive annotation itself has substantial disagreement, putting a
+ceiling far below 98%. Values like 98% are only obtainable by leakage
+(evaluating on training data, duplicate/near-duplicate tweets split across
+train/test — the HASOC mirror contains repeated base tweets with appended
+comments), test-set tuning, or tiny/cherry-picked test subsets (cf. their
+553-sample matrix). **Do not chase 98%**: report 82.95% with this audit —
+it is the scientifically correct reproduction result.
+
 ## For the report/viva
 
 Report Run 1/v2 numbers as *your reproduction*, with a comparison table
