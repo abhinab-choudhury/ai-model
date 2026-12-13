@@ -75,12 +75,20 @@ class TransformerDataset(Dataset):
         return self.input_ids[i], self.attention_mask[i], tt, torch.tensor(self.y[i], dtype=torch.long)
 
 
-def _batch_tensors(batch, device):
-    ids = torch.stack([b[0] for b in batch]).to(device)
-    mask = torch.stack([b[1] for b in batch]).to(device)
-    tt = torch.stack([b[2] for b in batch]).to(device) if batch and batch[0][2] is not None else None
-    y = torch.stack([b[3] for b in batch]).to(device)
+def transformer_collate(batch):
+    """Stack a list of dataset items; token_type_ids may be None (XLM-R)."""
+    ids = torch.stack([b[0] for b in batch])
+    mask = torch.stack([b[1] for b in batch])
+    tt = torch.stack([b[2] for b in batch]) if batch and batch[0][2] is not None else None
+    y = torch.stack([b[3] for b in batch])
     return ids, mask, tt, y
+
+
+def _batch_tensors(batch, device):
+    """Move an already-collated (ids, mask, tt, y) tuple to device."""
+    ids, mask, tt, y = batch
+    return (ids.to(device), mask.to(device),
+            tt.to(device) if tt is not None else None, y.to(device))
 
 
 @torch.no_grad()
@@ -110,8 +118,8 @@ def train_transformer(texts_train, y_train, texts_val, y_val, args, device,
     train_ds = TransformerDataset(texts_train, y_train, tokenizer, max_len=args.seq_len)
     val_ds = TransformerDataset(texts_val, y_val, tokenizer, max_len=args.seq_len)
     bs = getattr(args, "tf_batch_size", 16)
-    train_loader = DataLoader(train_ds, batch_size=bs, shuffle=True)
-    val_loader = DataLoader(val_ds, batch_size=bs * 2)
+    train_loader = DataLoader(train_ds, batch_size=bs, shuffle=True, collate_fn=transformer_collate)
+    val_loader = DataLoader(val_ds, batch_size=bs * 2, collate_fn=transformer_collate)
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.tf_lr, eps=1e-8, weight_decay=0.01)
     total_steps = max(1, len(train_loader) * args.tf_epochs)

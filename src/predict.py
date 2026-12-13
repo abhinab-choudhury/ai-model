@@ -83,9 +83,12 @@ class Predictor:
         if self.model is None:
             return None
         if self.model_kind == "transformer":
-            from src.transformer_model import TransformerDataset, transformer_predict_proba
+            from src.transformer_model import (TransformerDataset, transformer_collate,
+                                               transformer_predict_proba)
             ds = TransformerDataset(cleaned, [0] * len(cleaned), self.tokenizer, max_len=self.seq_len)
-            return transformer_predict_proba(self.model, DataLoader(ds, batch_size=64), torch.device("cpu"))
+            return transformer_predict_proba(
+                self.model, DataLoader(ds, batch_size=64, collate_fn=transformer_collate),
+                torch.device("cpu"))
         ds = TextDataset(cleaned, [0] * len(cleaned), self.bundle["vocab"], self.seq_len)
         parts = []
         with torch.no_grad():

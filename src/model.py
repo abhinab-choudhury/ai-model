@@ -26,8 +26,11 @@ class CNNBiLSTM(nn.Module):
         super().__init__()
         self.pad_idx = pad_idx
         self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=pad_idx)
+        self.kernel_sizes = tuple(kernel_sizes)
+        # No built-in padding: padding=k//2 gives output length L+1 for even
+        # kernels (k=4) -> mismatch. Forward pads asymmetrically instead.
         self.convs = nn.ModuleList(
-            nn.Conv1d(embed_dim, num_filters, k, padding=k // 2) for k in kernel_sizes)
+            nn.Conv1d(embed_dim, num_filters, k) for k in kernel_sizes)
         self.relu = nn.ReLU()
         cnn_dim = num_filters * len(kernel_sizes)          # CNN sequence channels
         self.bilstm = nn.LSTM(cnn_dim, lstm_hidden, num_layers=num_layers,
@@ -46,8 +49,9 @@ class CNNBiLSTM(nn.Module):
         emb = self.embedding(x)                            # (B, L, D)
         cnn_in = emb.transpose(1, 2)                       # (B, D, L)
         branches, globals_ = [], []
-        for conv in self.convs:                            # Sections 3.4-3.5 (same-length convs)
-            f = self.relu(conv(cnn_in))                    # (B, F, L)
+        for conv, k in zip(self.convs, self.kernel_sizes):  # Sections 3.4-3.5 (same-length convs)
+            padded = nn.functional.pad(cnn_in, (k // 2, k - 1 - k // 2))
+            f = self.relu(conv(padded))                    # (B, F, L) for every k
             branches.append(f)
             globals_.append(f.max(dim=2).values)           # global max-pool per filter
         cnn_seq = torch.cat(branches, dim=1).transpose(1, 2)   # (B, L, 3F) -> BiLSTM input
