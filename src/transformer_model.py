@@ -59,29 +59,50 @@ def build_model(model_name: str, device, dropout: float = 0.1) -> TransformerCla
 
 
 class TransformerDataset(Dataset):
+    """Variable-length tokenization (no padding here); transformer_collate
+    pads dynamically to the longest sequence *in the batch* — tweets are
+    typically ~20 tokens, so padding everything to 120 wastes most compute."""
+
     def __init__(self, texts: list[str], labels, tokenizer, max_len: int = 120):
-        enc = tokenizer(list(texts), truncation=True, max_length=max_len,
-                        padding="max_length", return_tensors="pt")
-        self.input_ids = enc["input_ids"]
-        self.attention_mask = enc["attention_mask"]
-        self.token_type_ids = enc.get("token_type_ids")
+        enc = tokenizer(list(texts), truncation=True, max_length=max_len)
+        self.input_ids = [list(map(int, ids)) for ids in enc["input_ids"]]
+        tt = enc.get("token_type_ids")
+        self.token_type_ids = [[int(v) for v in t] for t in tt] if tt is not None else None
         self.y = [int(v) for v in labels]
 
     def __len__(self):
         return len(self.y)
 
     def __getitem__(self, i):
+        ids = self.input_ids[i]
         tt = self.token_type_ids[i] if self.token_type_ids is not None else None
-        return self.input_ids[i], self.attention_mask[i], tt, torch.tensor(self.y[i], dtype=torch.long)
+        return ids, [1] * len(ids), tt, torch.tensor(self.y[i], dtype=torch.long)
 
 
-def transformer_collate(batch):
-    """Stack a list of dataset items; token_type_ids may be None (XLM-R)."""
-    ids = torch.stack([b[0] for b in batch])
-    mask = torch.stack([b[1] for b in batch])
-    tt = torch.stack([b[2] for b in batch]) if batch and batch[0][2] is not None else None
-    y = torch.stack([b[3] for b in batch])
-    return ids, mask, tt, y
+def make_transformer_collate(pad_id: int):
+    """Collate that right-pads to the longest sequence in the batch.
+    token_type_ids may be None (XLM-R)."""
+    def collate(batch):
+        maxlen = max(1, max(len(b[0]) for b in batch))
+        ids = torch.full((len(batch), maxlen), int(pad_id), dtype=torch.long)
+        mask = torch.zeros(len(batch), maxlen, dtype=torch.long)
+        has_tt = bool(batch) and batch[0][2] is not None
+        tt = torch.zeros(len(batch), maxlen, dtype=torch.long) if has_tt else None
+        y = torch.empty(len(batch), dtype=torch.long)
+        for i, (seq, m, t, label) in enumerate(batch):
+            n = min(len(seq), maxlen)
+            ids[i, :n] = torch.tensor(seq[:n], dtype=torch.long)
+            mask[i, :n] = torch.tensor(m[:n], dtype=torch.long)
+            if has_tt:
+                tt[i, :n] = torch.tensor(t[:n], dtype=torch.long)
+            y[i] = label
+        return ids, mask, tt, y
+    return collate
+
+
+def transformer_collate(batch, pad_id: int = 1):
+    """Default collate (pad_id=1 is XLM-R <pad>); prefer make_transformer_collate."""
+    return make_transformer_collate(pad_id)(batch)
 
 
 def _batch_tensors(batch, device):
@@ -115,11 +136,14 @@ def train_transformer(texts_train, y_train, texts_val, y_val, args, device,
         tokenizer.pad_token = tokenizer.eos_token or tokenizer.cls_token
     model = build_model(name, device, dropout=getattr(args, "tf_dropout", 0.1))
 
+    print(f"  [transformer] tokenizing train/val for {name} ...")
     train_ds = TransformerDataset(texts_train, y_train, tokenizer, max_len=args.seq_len)
     val_ds = TransformerDataset(texts_val, y_val, tokenizer, max_len=args.seq_len)
     bs = getattr(args, "tf_batch_size", 16)
-    train_loader = DataLoader(train_ds, batch_size=bs, shuffle=True, collate_fn=transformer_collate)
-    val_loader = DataLoader(val_ds, batch_size=bs * 2, collate_fn=transformer_collate)
+    collate = make_transformer_collate(tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 1)
+    train_loader = DataLoader(train_ds, batch_size=bs, shuffle=True, collate_fn=collate)
+    val_loader = DataLoader(val_ds, batch_size=bs * 2, collate_fn=collate)
+    print(f"  [transformer] {len(train_loader)} steps/epoch (batch {bs}, dynamic padding)")
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.tf_lr, eps=1e-8, weight_decay=0.01)
     total_steps = max(1, len(train_loader) * args.tf_epochs)
@@ -140,7 +164,8 @@ def train_transformer(texts_train, y_train, texts_val, y_val, args, device,
     for epoch in range(1, args.tf_epochs + 1):
         model.train()
         total = 0.0
-        for batch in train_loader:
+        from tqdm import tqdm
+        for batch in tqdm(train_loader, desc=f"transformer epoch {epoch}/{args.tf_epochs}", leave=False):
             ids, mask, tt, y = _batch_tensors(batch, device)
             opt.zero_grad()
             loss = loss_fn(model(ids, mask, tt), y)

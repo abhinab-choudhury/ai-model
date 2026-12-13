@@ -120,8 +120,8 @@ def train_dl_cnn(train_ds, val_ds, args, device, vocab_size: int):
 def train_dl_transformer(train_df, val_df, test_df, args, device, out_dir):
     """Returns (probs_val['dl'], probs_test['dl']) and saves artifacts.
     Raises on any failure; caller falls back to CNN-BiLSTM."""
-    from src.transformer_model import (TransformerDataset, save_transformer_bundle,
-                                       train_transformer, transformer_collate,
+    from src.transformer_model import (TransformerDataset, make_transformer_collate,
+                                       save_transformer_bundle, train_transformer,
                                        transformer_predict_proba)
     from torch.utils.data import DataLoader as DL
     model, tokenizer = train_transformer(list(train_df["text"]), train_df["label"].values,
@@ -131,8 +131,9 @@ def train_dl_transformer(train_df, val_df, test_df, args, device, out_dir):
     save_transformer_bundle(model, tokenizer, out_dir)
     val_ds = TransformerDataset(list(val_df["text"]), val_df["label"].values, tokenizer, max_len=args.seq_len)
     test_ds = TransformerDataset(list(test_df["text"]), test_df["label"].values, tokenizer, max_len=args.seq_len)
-    pv = transformer_predict_proba(model, DL(val_ds, batch_size=64, collate_fn=transformer_collate), device)
-    pt = transformer_predict_proba(model, DL(test_ds, batch_size=64, collate_fn=transformer_collate), device)
+    _collate = make_transformer_collate(tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 1)
+    pv = transformer_predict_proba(model, DL(val_ds, batch_size=64, collate_fn=_collate), device)
+    pt = transformer_predict_proba(model, DL(test_ds, batch_size=64, collate_fn=_collate), device)
     return pv, pt, (getattr(args, "model_name", DEFAULT_MODEL) or DEFAULT_MODEL)
 
 
