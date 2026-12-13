@@ -16,8 +16,8 @@ HASHTAG_RE = re.compile(r"#(\w+)")
 # Keeps Latin, Devanagari and other Unicode letters: \w with re.UNICODE
 TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
-OFFENSIVE_LABELS = {"off", "hof", "prfn", "hate", "offensive", "1", "abusive", "hateful"}
-NON_OFFENSIVE_LABELS = {"not", "none", "non-offensive", "nonoffensive", "0", "neutral", "non-abusive", "non-hateful"}
+OFFENSIVE_LABELS = {"off", "hof", "prfn", "hate", "offensive", "offense", "hs", "1", "abusive", "hateful"}
+NON_OFFENSIVE_LABELS = {"not", "none", "other", "non-offensive", "nonoffensive", "0", "neutral", "non-abusive", "non-hateful"}
 
 
 def clean_text(text: str) -> str:
@@ -47,21 +47,34 @@ def normalize_label(raw) -> int | None:
         return 1
     if v in NON_OFFENSIVE_LABELS:
         return 0
+    try:  # float-style labels such as "1.0" (HatEval dev CSV)
+        f = float(v)
+        if f in (0.0, 1.0):
+            return int(f)
+    except ValueError:
+        pass
     return None
 
 
 def detect_script_language(text: str) -> str:
     """Rough script-based language guess, used only when a file has no lang column."""
+    if re.search(r"[\u0980-\u09FF]", text or ""):
+        return "bn"      # Bengali script
     if re.search(r"[\u0900-\u097F]", text or ""):
         return "hi"      # Devanagari
-    if re.search(r"[\u00C0-\u024F]", text or "") and re.search(r"\b(und|die|das|ist|nicht|ein|eine)\b", (text or "").lower()):
+    low = (text or "").lower()
+    if re.search(r"\b(und|die|das|ist|nicht|ein|eine)\b", low):
         return "de"
+    if re.search(r"\b(el|la|los|las|que|una|por|con|del)\b", low):
+        return "es"
     return "en"
 
 
 TEXT_COLS = ["cleaned_tweet", "cleaned tweets", "clean_tweet", "cleaned_text",
-             "text", "tweet", "rawtweets", "raw_tweet", "comment", "content"]
-LABEL_COLS = ["subtask_a", "binary class", "label", "class", "task_a", "binary_label", "offensive"]
+             "text", "sentence", "tweet", "rawtweets", "raw_tweet", "comment",
+             "comment_text", "content"]
+LABEL_COLS = ["subtask_a", "binary class", "label", "class", "task_a", "binary_label",
+              "offensive", "hate", "hs", "binary"]
 LANG_COLS = ["language", "lang"]
 
 

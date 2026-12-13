@@ -131,7 +131,10 @@ def tune_ensemble_weights(y_val, p_dl, p_svm, p_nb) -> tuple[float, float, float
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default=str(BASE / "data/processed/all.csv"))
-    ap.add_argument("--languages", nargs="+", default=None, help="e.g. en hi de (default: all)")
+    ap.add_argument("--languages", nargs="+", default=None, help="e.g. en hi de es bn (default: all)")
+    ap.add_argument("--max-per-language", type=int, default=0,
+                    help="cap rows per language before splitting (0 = no cap; "
+                         "use e.g. 8000 so Bengali 30k does not dominate the pooled model)")
     ap.add_argument("--output-dir", default=str(BASE / "outputs"))
     ap.add_argument("--epochs", type=int, default=12,
                     help="run 1 showed val F1 still rising at epoch 5")
@@ -143,8 +146,9 @@ def main() -> None:
     ap.add_argument("--embed-dim", type=int, default=100)
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--dropout", type=float, default=0.3)
-    ap.add_argument("--vocab-size", type=int, default=10000)
-    ap.add_argument("--feature-k", type=int, default=10000, help="top TF-IDF features kept")
+    ap.add_argument("--vocab-size", type=int, default=20000,
+                    help="DL vocab tokens (20k for 5 languages; was 10k for EN/HI)")
+    ap.add_argument("--feature-k", type=int, default=20000, help="top TF-IDF features kept")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--num-workers", type=int, default=2)
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
@@ -162,6 +166,11 @@ def main() -> None:
     df = df[df["text"].str.len() > 0]
     if args.languages:
         df = df[df["language"].isin(args.languages)]
+    if args.max_per_language > 0:
+        df = (df.groupby("language", group_keys=False)
+                .apply(lambda g: g.sample(n=min(len(g), args.max_per_language),
+                                           random_state=args.seed)))
+        print(f"after per-language cap {args.max_per_language}: {len(df)} rows")
     print(f"rows: {len(df)}  languages: {sorted(df.language.unique())}")
     print(df.groupby(["language", "label"]).size().to_string())
 

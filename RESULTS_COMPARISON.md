@@ -63,6 +63,28 @@ python -m src.train            # new defaults: 12 epochs, feature-k 10000
 cat outputs/metrics.json
 ```
 
+## v3 — all paper languages added (EN, HI, DE, ES, BN)
+
+Run 1 covered only EN+HI. Following the paper's Tables 2–3, DE/ES/BN were
+added (see README language table for sources/substitutions):
+
+- **DE**: GermEval 2018 (official GitHub), verified loader: 5,009 train rows
+  (3,321 OTHER / 1,688 OFFENSE) + test file via downloader.
+- **BN**: Bengali hate-speech HF mirror, verified: 30,000 rows
+  (20,000 label 0 / 10,000 label 1).
+- **ES**: HatEval-ES dev via GitHub, verified: 500 rows (278/222);
+  gated 29,855-row Spanish superset auto-downloads when `HF_TOKEN` is set.
+- New `--max-per-language` cap in `src/train.py` (recommended: 6000–8000)
+  so BN does not dominate; `--vocab-size`/`--feature-k` defaults raised to
+  20,000 for five languages.
+
+v3 has **not been run yet** — run on Lightning AI and record results here:
+
+```bash
+git pull && python -m src.download_data
+python -m src.train --max-per-language 8000
+```
+
 ## For the report/viva
 
 Report Run 1/v2 numbers as *your reproduction*, with a comparison table

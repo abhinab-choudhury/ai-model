@@ -51,6 +51,33 @@ raw text → preprocessing → TF-IDF → fuzzy feature selection → CNN featur
    python -m src.predict "some text here" --interactive
    ```
 
+## Languages (paper Tables 2–3: EN, HI, DE, ES, BN)
+
+`python -m src.download_data` now fetches all five, matching the paper's
+language set (exact paper files where publicly available, documented
+substitutes where not):
+
+| Lang | Source in this repo | Rows (approx.) | Note |
+|---|---|---|---|
+| EN | OLID (HF mirror) | 14,087 | Paper Table 3: 14,100 ✓ |
+| HI | HASOC basic mirror (script-detected) | ~1,642 of 4,749 | Paper Table 3 says 8,000; full HASOC-HI via `manual/` below |
+| DE | GermEval 2018 official GitHub | 8,407 | Substitute for HASOC-DE (not openly downloadable) |
+| ES | HatEval-ES dev (GitHub) | 500 | Small automatic fallback; set `HF_TOKEN` (with access) to auto-download the 29,855-row Spanish superset instead, or drop full HatEval-ES in `manual/` |
+| BN | Bengali hate-speech CSV (HF mirror) | 30,000 | Paper Table 3 says 4,000 (Facebook); this source is larger/different domain — disclosed in `RESULTS_COMPARISON.md` |
+
+Bengali (30k) would dominate a pooled run, so cap per language:
+
+```bash
+python -m src.train --max-per-language 8000   # all 5 languages, balanced-ish
+python -m src.train --languages en hi de      # paper Table 2 (HASOC) subset
+python -m src.train --languages en hi de es bn --max-per-language 6000
+```
+
+Vocab/feature defaults were raised for 5 languages (`--vocab-size 20000`,
+`--feature-k 20000`). Set `HF_TOKEN=...` in the Lightning AI environment to
+enable the gated Spanish superset; without it the ES dev fallback is used
+and a message says so.
+
 ## Getting the official HASOC 2020 / CAALDYC files (optional)
 
 HASOC 2020 EN/HI/DE and CAALDYC are not openly downloadable. If you obtain

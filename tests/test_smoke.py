@@ -20,6 +20,9 @@ def test_labels():
     assert normalize_label("OFF") == 1 and normalize_label("HOF") == 1
     assert normalize_label("NOT") == 0 and normalize_label("NONE") == 0
     assert normalize_label("UNKNOWN") is None
+    # v3 languages: GermEval DE (OFFENSE/OTHER), Bengali hate 0/1, HatEval ES HS 0.0/1.0
+    assert normalize_label("OFFENSE") == 1 and normalize_label("OTHER") == 0
+    assert normalize_label(1) == 1 and normalize_label("1.0") == 1 and normalize_label("0.0") == 0
 
 
 def test_model_shapes():
