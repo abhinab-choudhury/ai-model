@@ -49,9 +49,12 @@ class Predictor:
         p = self.w_svm * positive_proba(b["svm"], X) + self.w_nb * positive_proba(b["nb"], X)
         if self.model is not None and self.w_dl > 0:
             ds = TextDataset(cleaned, [0] * len(cleaned), b["vocab"], self.seq_len)
+            dl_parts = []
             with torch.no_grad():
-                dl = torch.cat([torch.softmax(self.model(x.unsqueeze(0)), 1)[:, 1]
-                                for x, _ in DataLoader(ds, batch_size=64)])
+                for x_batch, _ in DataLoader(ds, batch_size=64):
+                    # x_batch is already batched (B, L) — do NOT unsqueeze again
+                    dl_parts.append(torch.softmax(self.model(x_batch), 1)[:, 1])
+            dl = torch.cat(dl_parts) if dl_parts else torch.empty(0)
             p = p + self.w_dl * dl.numpy()
         return [round(float(v), 4) for v in p]
 

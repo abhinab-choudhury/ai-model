@@ -124,7 +124,8 @@ def tune_ensemble_weights(y_val, p_dl, p_svm, p_nb) -> tuple[float, float, float
             blended = w_dl * p_dl + w_svm * p_svm + w_nb * p_nb
             f1 = compute_metrics(y_val, (blended >= 0.5).astype(int))["f1_macro"]
             if f1 > best:
-                best, best_w = f1, (round(float(w_dl), 2), round(float(w_svm), 2), round(float(w_nb), 2))
+                clean = lambda v: round(float(v), 2) + 0.0  # normalise -0.0
+                best, best_w = f1, (clean(w_dl), clean(w_svm), clean(w_nb))
     return best_w
 
 

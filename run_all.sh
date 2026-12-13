@@ -91,7 +91,7 @@ if [ "$DEMO" = "1" ] && [ -f outputs/ensemble.pkl ]; then
     "तुम बहुत अच्छे हो" \
     "du bist ein Idiot" \
     "eres un idiota" \
-    "তুমি খুব ভালো"
+    "তুমি খুব ভালো" || echo "WARNING: demo prediction failed (training artifacts above are unaffected)"
 fi
 
 banner "DONE"

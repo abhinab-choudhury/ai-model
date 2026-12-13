@@ -78,12 +78,31 @@ added (see README language table for sources/substitutions):
   so BN does not dominate; `--vocab-size`/`--feature-k` defaults raised to
   20,000 for five languages.
 
-v3 has **not been run yet** — run on Lightning AI and record results here:
+### v3 measured results (Lightning T4, via `./run_all.sh`, 5 languages)
 
-```bash
-git pull && python -m src.download_data
-python -m src.train --max-per-language 8000
-```
+Ensemble weights tuned on validation: DL 0.3 / SVM 0.7 / NB 0.0; threshold 0.45.
+DL early-stopped at epoch 9 (best val F1-macro 0.7215 @ epoch 5).
+
+| Model | Accuracy | Precision (macro) | Recall (macro) | F1 macro | F1 offensive |
+|---|---|---|---|---|---|
+| LinearSVM | 0.8305 | 0.8224 | 0.7964 | 0.8064 | 0.7380 |
+| ComplementNB | 0.7379 | 0.7246 | 0.7443 | 0.7267 | 0.6712 |
+| CNN-BiLSTM | 0.7327 | 0.7096 | 0.7190 | 0.7130 | 0.6378 |
+| **Ensemble** | **0.8284** | **0.8123** | **0.8078** | **0.8100** | **0.7508** |
+
+Per-language ensemble accuracy: **BN 0.8848**, ES 0.7800 (small test n≈50),
+DE 0.7731, EN 0.7675, HI 0.7301.
+
+Reading: pooled accuracy rose vs Run 1 (0.7825 → 0.8284), but the dataset
+changed — easy/high-volume Bengali lifts the pooled figure, while EN
+(0.7868 → 0.7675) and HI (0.7378 → 0.7301) dipped slightly, consistent with
+feature/vocab budget now shared across five languages. SVM alone matches
+the ensemble on accuracy; the ensemble wins on macro-F1/recall. Still far
+from the paper's claimed 0.98 — see "Do the results match?" above.
+
+Bug found in this run: `src/predict.py` demo crashed (double batch
+dimension). Fixed — batches are now passed through unmodified; the demo in
+`run_all.sh` is also non-fatal so a demo failure cannot mask a good run.
 
 ## For the report/viva
 
