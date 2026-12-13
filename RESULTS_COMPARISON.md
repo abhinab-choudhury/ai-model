@@ -191,6 +191,67 @@ comments), test-set tuning, or tiny/cherry-picked test subsets (cf. their
 553-sample matrix). **Do not chase 98%**: report 82.95% with this audit —
 it is the scientifically correct reproduction result.
 
+## Conference-paper revision cross-check (@300 iterations: 94.6/91.5/86.2/88.6/42.5)
+
+The team conference draft replaces the journal's @500 headline (98/95/90/
+92.5/45) with @300 values from the same tables and itself flags the
+conflict in its Author Verification Notes. Cross-check vs our verified
+v3-final held-out run:
+
+| Metric | Conference @300 | Ours (v3-final) | Gap |
+|---|---|---|---|
+| Accuracy | 94.6 | 82.95 | −11.65 pts |
+| Precision | 91.5 | 81.35 macro | −10.15 (averaging undefined in conference) |
+| Recall | 86.2 | 80.89 macro | −5.31 |
+| F1 | 88.6 | 81.11 macro / 75.22 offensive-class | −7.5 / −13.4 |
+| RMSE | 42.5 | 41.3 hard-pred implied; **34.4 prob-RMSE (Brier 0.1187)** computed from `ensemble_proba` | ours lower/better on both definitions |
+
+Internal problems remain in the conference numbers: @300 acc 94.6 ⇒
+hard-RMSE must be 23.2%, not 42.5%; @100 F1 from P/R = 84.0 ≠ 81.0 reported.
+
+Why the numbers cannot match (protocol/data/model differences):
+
+1. **Split**: conference 80:20 train/validation (no untouched test; metrics
+   likely on the tuning split ⇒ inflated). Ours 80/10/10, test untouched.
+2. **Iterations undefined**: "100/200/300 model iterations" with monotonic
+   gains for KNN/SOM/GA too; ours = 12 epochs, best checkpoint by val F1.
+3. **Data differ**: conference claims HASOC EN/HI/DE + OLID + CAALDYC
+   (YouTube). Ours uses disclosed substitutes (GermEval-DE, HatEval-ES dev
+   503 rows, Bengali mirror 30k, script-detected HI 1,637; no CAALDYC).
+4. **Feature selection**: conference describes exact fuzzy-rough O(n²)
+   reduct (Eqs. 1–6); ours is a documented chi-square fuzzy-membership
+   substitute. **Preprocessing**: conference claims stop-word removal;
+   ours deliberately keeps stop-words (TF-IDF min_df handles noise).
+5. **Ensemble flow undefined** in conference (cascade vs voting admitted
+   in its own notes); ours = soft voting (DL 0.1/SVM 0.85/NB 0.05, thr 0.44).
+6. **Hyperparameters**: conference lr 1e-5/Adam-eps 1e-8/3 epochs is
+   transformer fine-tuning scale, unworkable for the from-scratch
+   CNN-BiLSTM described; ours lr 1e-3 cosine, 12 epochs, seq-len 120 ✓.
+
+### Changes that would be needed to approach the conference values — feasibility
+
+- **Possible (legitimate, expected gains are estimates):** pretrained
+  multilingual encoders (XLM-R; MuRIL/IndicBERT for HI/BN) instead of
+  from-scratch embeddings — the single biggest lever for the DL member
+  (74% → plausibly low-80s); exact HASOC-2020/CAALDYC/full-HatEval-ES data;
+  SVM C / n-gram tuning; per-language models for HI/ES. Realistic ceiling
+  on an honest held-out split: roughly **85–90% pooled**, still below 94.6.
+- **Not legitimate / not recommended:** evaluating on the 80:20 validation
+  split used for tuning, train/test leakage via duplicate tweets, or
+  copying the @300 numbers into the manuscript without a matching run.
+- **Recommended for submission:** replace conference Table 3 with measured
+  values (ours above, prob-RMSE 34.4% if RMSE is kept and defined on
+  probabilities), define "iterations", state the 80/10/10 protocol (or
+  rerun 80:20 and label it validation-only), fix Table 1's subtask-B
+  header (321/158/1,377 are OFF/HATE/PRFN; NONE column missing), remove
+  the Author Verification Notes page, and drop/replace unused refs [5,14,15].
+
+**Verdict:** the conference @300 values are **not** the same as the actual
+results, are internally inconsistent (RMSE/F1), and are **not achievable**
+as held-out-test performance with this pipeline. Achievable path: update
+the manuscript to the measured numbers + optionally add a pretrained-
+encoder run to close part of the gap honestly.
+
 ## For the report/viva
 
 Report Run 1/v2 numbers as *your reproduction*, with a comparison table
