@@ -306,3 +306,40 @@ python -m src.train                    # XLM-R backend (auto-falls back to CNN-B
 # from-scratch only:          python -m src.train --dl-backend cnnbilstm
 cat outputs/metrics.json
 ```
+
+### v4 measured results (Lightning T4, 57,343 rows, same split/seed as v3)
+
+Two bugs were caught by the first v4 runs and fixed before this measured run:
+transformer collate on `token_type_ids=None`, and even-kernel (k=4) CNN
+padding giving length L+1 (commits 6be3b39, 3455487; the latter also adds
+dynamic padding + progress bar). Classical members identical setup to the
+crashed run (SVM C tuned to 0.3 on validation):
+
+| Model | Accuracy | Precision (macro) | Recall (macro) | F1 macro | F1 offensive |
+|---|---|---|---|---|---|
+| LinearSVM (C=0.3) | 0.8330 | 0.8242 | 0.8006 | 0.8099 | 0.7436 |
+| ComplementNB | 0.7533 | 0.7371 | 0.7559 | 0.7408 | 0.6841 |
+| LogisticRegression | 0.8300 | 0.8123 | 0.8169 | 0.8144 | 0.7607 |
+| **XLM-R transformer** | **0.8412** | 0.8237 | 0.8340 | **0.8282** | 0.7810 |
+| **Ensemble (stacking, thr 0.49)** | **0.8460** | **0.8288** | **0.8436** | **0.8347** | **0.7913** |
+
+vs v3-final (same data/split/seed): ensemble accuracy 0.8295 → **0.8460**
+(+1.65 pts), F1-macro 0.8111 → **0.8347** (+2.36 pts). The DL member is no
+longer the weak link: CNN-BiLSTM 0.7405 acc / 0.7174 F1-macro (v3) →
+XLM-R **0.8412 / 0.8282** (+10.1 pts accuracy), now the strongest single
+model; the ensemble still beats every member, as in Run 1. Probability-RMSE
+**0.3363** (Brier 0.1131, √0.1131=0.3363 ✓ consistent); reported F1-macro
+0.8347 vs 0.8361 from macro P/R differs only because macro-F1 averages
+per-class F1s (expected, not an inconsistency).
+
+Per-language ensemble accuracy (v3-final → v4): BN 0.8891 → **0.9015**,
+DE 0.7789 → **0.8222** (+4.3), EN 0.7640 → **0.7747**, HI 0.7055 → **0.7301**,
+ES 0.7400 → 0.7200 (test n=50, ±1 sample — noise).
+
+Gap to conference @300 (94.6 / 91.5 / 86.2 / 88.6 / 42.5): accuracy −10.0 pts,
+F1-macro −5.1 pts, recall-macro only −1.8 pts (86.2 vs 84.36); our
+probability-RMSE 33.63% is *lower* than their 42.5% under the only defined
+RMSE reading. EN (0.7747) and HI (0.7301) remain the weak languages —
+OLID/HASOC annotation noise plus small/script-detected HI data; MuRIL/
+IndicBERT and official HASOC-HI are the credible next levers, still with a
+realistic ceiling well below 94.6% on an untouched test set.
