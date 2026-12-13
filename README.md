@@ -8,7 +8,7 @@ networks by feature selection and ensemble classification techniques"**,
 ```
 raw text → preprocessing → TF-IDF → fuzzy feature selection → CNN features
                                                       ↘
-                        ensemble: CNN-BiLSTM + LinearSVM(calibrated) + ComplementNB
+                        ensemble (v4 stacking): XLM-R transformer (default; CNN-BiLSTM fallback) + LinearSVM + ComplementNB + LogisticRegression
                                                       → Offensive / Not offensive
 ```
 
@@ -19,9 +19,9 @@ raw text → preprocessing → TF-IDF → fuzzy feature selection → CNN featur
 | Collect HASOC 2020 (EN/HI/DE), OLID, CAALDYC | `src/download_data.py` auto-downloads OLID (EN) + a labeled HASOC mirror; official HASOC/CAALDYC files dropped in `data/raw/manual/` are auto-detected |
 | Preprocessing: noise removal, filtering, stop-word removal, segmentation | `src/preprocess.py` (NFC normalize, URL→`url`, @user→`user`, hashtag word kept, Unicode tokenization). Stop-words are *not* removed for the DL model — removing them usually hurts; TF-IDF `min_df`/feature selection handles noise instead |
 | Fuzzy-based CNN feature selection (Eqs. 1–6) | Eqs. 1–6 need an O(n²) similarity matrix and are not defined for sparse text. Substitute: χ² discriminativeness score → fuzzy membership `1−exp(−score/median)` → keep top-K TF-IDF features, membership-weighted (`src/features.py`). CNN then extracts n-gram features from embeddings (`src/model.py`) |
-| Ensemble BiLSTM + Naïve Bayes hybrid SVM | Soft-voting ensemble of CNN-BiLSTM + calibrated LinearSVC + ComplementNB; weights tuned on the **validation** split (`src/train.py`) |
-| Hyperparameters (Table 1): lr 1e-5, Adam ε 1e-8, 3 epochs, max_len 120 | max_len 120 kept. lr 1e-5 is a BERT fine-tuning value; this from-scratch model uses lr 1e-3, 5 epochs + early stopping |
-| Accuracy 98%, precision 95%, recall 90%, F1 92.5%, RMSE 45% on Tesla K80 | **Expect ≈78–85%** (realistic HASOC/OLID range). RMSE is not meaningful for hard classification and is replaced by macro-F1 + confusion matrix + per-language metrics (`src/metrics.py`) |
+| Ensemble BiLSTM + Naïve Bayes hybrid SVM | v4: stacking ensemble (logistic meta-learner over transformer/CNN-BiLSTM + calibrated LinearSVC + ComplementNB + LogisticRegression), strategy chosen by 5-fold CV on the **validation** split only (`src/train.py`, `src/classical.py`) |
+| Hyperparameters (Table 2): lr 1e-5, Adam ε 1e-8, 3 epochs, max_len 120, grad-norm 1.0, warmup 0.1 | These are transformer fine-tuning values → v4 default DL backend is **XLM-RoBERTa-base** fine-tuned with them (lr default 2e-5, `--tf-lr 1e-5` for the exact paper value). From-scratch CNN-BiLSTM fallback keeps lr 1e-3. max_len 120, ε 1e-8, grad-clip 1.0, warmup 0.1 kept for the transformer |
+| Accuracy 94.6% @300 (conference) / 98% (journal), RMSE 42.5–45% | **Expect ≈85–88% pooled held-out** with v4 (estimate until re-run on Lightning; v3-final measured 82.95%). The paper's values are internally inconsistent (94.6% accuracy ⇒ hard-RMSE 23.2%, not 42.5%) and not reproducible on an untouched test set — see `RESULTS_COMPARISON.md`. Probability-RMSE (sqrt-Brier) is now reported alongside macro-F1 (`src/metrics.py`) |
 | 80:20 train/val split | 80/10/10 **stratified by language×label**, so test is never used for tuning |
 
 ## Run on Lightning AI (GPU)
@@ -36,7 +36,9 @@ raw text → preprocessing → TF-IDF → fuzzy feature selection → CNN featur
    ```bash
    pip install -r requirements.txt
    python -m src.download_data
-   python -m src.train                            # defaults: 12 epochs (see RESULTS_COMPARISON.md)
+   python -m src.train                            # v4 defaults: XLM-R transformer backend
+   python -m src.train --dl-backend cnnbilstm     # from-scratch CNN-BiLSTM only (paper flow)
+   python -m src.train --tf-lr 1e-5               # exact paper Table 2 LR for the transformer
    python -m src.train --languages en             # quick English-only run
    ```
    `src/train.py` auto-selects CUDA when a GPU is present. A full run on a
@@ -45,7 +47,7 @@ raw text → preprocessing → TF-IDF → fuzzy feature selection → CNN featur
    python -m src.train --skip-dl
    ```
 3. Results in `outputs/`: `metrics.json`, `confusion_matrix_ensemble.png`,
-   `test_predictions.csv`, `best_model.pt`, `ensemble.pkl`.
+   `test_predictions.csv`, `ensemble.pkl`, and DL artifacts (`transformer_dl.pt` + `tokenizer/` for XLM-R, or `best_model.pt` for CNN-BiLSTM). **v4 requires retraining** — old checkpoints use the previous CNN architecture and are skipped with a warning by `predict.py`.
 4. Predict on new text:
    ```bash
    python -m src.predict "some text here" --interactive
@@ -108,9 +110,10 @@ src/download_data.py  OLID + HASOC mirror -> data/processed/all.csv
 src/preprocess.py     cleaning, tokenization, label/language normalization
 src/features.py       TF-IDF + fuzzy chi-square feature selection, DL vocab selection
 src/dataset.py        vocabulary + PyTorch dataset
-src/model.py          CNN (kernels 3/4/5, max-pool) + BiLSTM + classifier
-src/classical.py      calibrated LinearSVM + ComplementNB
-src/train.py          split -> train everything -> tune ensemble on val -> test metrics
+src/model.py          CNN (kernels 3/4/5) -> BiLSTM (packed, masked attention pooling) + classifier
+src/transformer_model.py  XLM-RoBERTa fine-tuning (default DL backend, v4)
+src/classical.py      calibrated LinearSVM (C tuned on val) + ComplementNB + LogisticRegression + stacking
+src/train.py          split -> train everything -> choose ensemble on val -> test metrics (once)
 src/predict.py        load bundle, classify new text
 src/metrics.py        accuracy/precision/recall/F1 (macro + offensive), confusion matrix
 tests/test_smoke.py   preprocessing + model-shape tests

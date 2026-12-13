@@ -44,9 +44,9 @@ def build_tfidf() -> TfidfVectorizer:
     both common in offensive text across English/Hindi/German."""
     from sklearn.pipeline import FeatureUnion
     word = TfidfVectorizer(lowercase=True, ngram_range=(1, 2), min_df=2,
-                           max_features=30000, sublinear_tf=True)
+                           max_features=50000, sublinear_tf=True)
     char = TfidfVectorizer(lowercase=True, analyzer="char_wb", ngram_range=(3, 5),
-                           min_df=2, max_features=30000, sublinear_tf=True)
+                           min_df=2, max_features=50000, sublinear_tf=True)
     return FeatureUnion([("word", word), ("char", char)])
 
 

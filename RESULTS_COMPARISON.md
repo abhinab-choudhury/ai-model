@@ -261,3 +261,48 @@ reproducing the *method* and showing the ensemble beats its individual
 members (78.25% > 77.33% SVM > 74.08% CNN-BiLSTM > 72.19% NB) already
 supports the paper's qualitative contribution, even though its absolute
 numbers are not matched.
+
+## v4 — model changes to close the gap honestly (implemented, re-run pending)
+
+Goal: get as close as legitimately possible to the conference @300 target
+(94.6% accuracy / 91.5% precision / 86.2% recall / 88.6% F1 / 42.5% RMSE)
+**without** leakage. What changed and why:
+
+| Change | Where | Why |
+|---|---|---|
+| **XLM-RoBERTa-base DL backend** (default; paper Table 2 hyperparams: seq-len 120, Adam ε 1e-8, grad-clip 1.0, warmup 0.1; lr 2e-5 default, `--tf-lr 1e-5` = paper value; 4 epochs + early stop on val F1) | `src/transformer_model.py`, `--dl-backend auto\|transformer\|cnnbilstm` in `src/train.py` | Table 2 values are fine-tuning values; pretrained multilingual subwords remove the shared-vocab/OOV bottleneck that capped the from-scratch DL member at ~74% pooled (v3) |
+| **CNN-BiLSTM padding bug fixed**: `pack_padded_sequence` + masked max/attention pooling; sequential CNN→BiLSTM (paper flow); 2-layer BiLSTM, embed 200/hidden 256 | `src/model.py`, `src/dataset.py` (true lengths + dynamic-padding collate) | v1–v3 read BiLSTM final states after ~115 pad tokens — the backward state summarised padding, not text |
+| SVM **C tuned on validation** (was fixed C=1.0); **LogisticRegression added** as 4th member; TF-IDF caps 30k→50k + `--feature-k` 20k→40k | `src/classical.py`, `src/features.py`, `src/train.py` | SVM/LR carry the classical ensemble; more retained features helped in v3 diagnosis |
+| **Stacking meta-learner** chosen by 5-fold CV *inside validation* (vs best-single / equal-average); threshold still tuned on validation | `src/classical.py` (`choose_ensemble`), `src/train.py` | Replaces the 0.05 weight grid; test set remains untouched |
+| `rmse_proba` (sqrt-Brier) + offensive-class P/R reported; conference @300 claimed block embedded in `metrics.json` | `src/metrics.py`, `src/train.py` | RMSE is only defined here on probabilities; hard-pred RMSE ≡ √(1−acc) |
+
+**Verification status (honest):** all files compile (`py_compile`) and the
+stdlib smoke tests pass locally. The classical + stacking code was exercised
+live on a small *synthetic* TF-IDF dataset (plumbing check only — synthetic
+scores are **not** benchmark results). Torch/XLM-R training could **not** be
+run on the local machine (no GPU, torch wheel host unreachable, disk 100%
+full) — the DL backends must be confirmed by the Lightning AI run below.
+`outputs/` still contains the verified v3-final results until that re-run;
+**do not report v4 numbers until `outputs/metrics.json` is regenerated.**
+
+**Expected honest outcome (estimate, not measured):** roughly **85–88%
+pooled accuracy** on the same 5-language held-out test (v3-final: 82.95%),
+i.e. the gap to 94.6% narrows but does not close. Reaching 94.6/91.5/86.2/
+88.6/42.5 exactly would require evaluating on training/tuning data or
+copying the table — the @300 numbers are also internally impossible as
+hard-classification results: 94.6% accuracy forces hard-RMSE = √(1−0.946)
+= **23.2%**, not 42.5% (recomputed locally); @100 F1 from their own P/R is
+84.0, not the reported 81.0. Our probability-RMSE on v3-final is **34.4%**
+— already lower ("better") than the paper's 42.5% under the only defined
+RMSE reading. Report the measured v4 numbers with this audit; that is the
+defensible reproduction result for the viva.
+
+```bash
+git pull   # or push these changes to GitHub first
+pip install -r requirements.txt        # now includes transformers + sentencepiece
+python -m src.download_data            # if data/processed/all.csv is absent
+python -m src.train                    # XLM-R backend (auto-falls back to CNN-BiLSTM)
+# paper-exact transformer LR:  python -m src.train --tf-lr 1e-5
+# from-scratch only:          python -m src.train --dl-backend cnnbilstm
+cat outputs/metrics.json
+```

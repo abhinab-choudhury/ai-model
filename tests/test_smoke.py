@@ -31,9 +31,25 @@ def test_model_shapes():
     except ImportError:
         return  # torch not installed locally; fine on Lightning AI
     from src.model import CNNBiLSTM
-    m = CNNBiLSTM(vocab_size=50)
+    m = CNNBiLSTM(vocab_size=50, embed_dim=16, num_filters=8, lstm_hidden=16, num_layers=1)
     out = m(torch.randint(0, 50, (4, 20)))
     assert out.shape == (4, 2)
+    # v4: explicit lengths (variable-length batch) must also work
+    lengths = torch.tensor([20, 5, 1, 12])
+    out2 = m(torch.randint(0, 50, (4, 20)), lengths)
+    assert out2.shape == (4, 2)
+
+
+def test_collate_trims_padding():
+    try:
+        import torch
+    except ImportError:
+        return
+    from src.dataset import TextDataset, Vocab, collate_fn
+    vocab = Vocab(["hello", "hate", "you"])
+    ds = TextDataset(["hello you", "hate"], [0, 1], vocab, max_len=10)
+    x, lengths, y = collate_fn([ds[0], ds[1]])
+    assert x.shape == (2, 2) and lengths.tolist() == [2, 1] and y.tolist() == [0, 1]
 
 
 if __name__ == "__main__":

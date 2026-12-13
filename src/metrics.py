@@ -14,7 +14,18 @@ def compute_metrics(y_true, y_pred) -> dict:
         "recall_macro": round(float(recall_score(y_true, y_pred, average="macro", zero_division=0)), 4),
         "f1_macro": round(float(f1_score(y_true, y_pred, average="macro", zero_division=0)), 4),
         "f1_offensive": round(float(f1_score(y_true, y_pred, pos_label=1, zero_division=0)), 4),
+        "precision_offensive": round(float(precision_score(y_true, y_pred, pos_label=1, zero_division=0)), 4),
+        "recall_offensive": round(float(recall_score(y_true, y_pred, pos_label=1, zero_division=0)), 4),
     }
+
+
+def rmse_proba(y_true, proba) -> float:
+    """RMSE on predicted *probabilities* (sqrt of Brier score). The paper's
+    RMSE is undefined; for hard 0/1 predictions RMSE is identically
+    sqrt(1-accuracy), which contradicts the paper's own tables (see
+    RESULTS_COMPARISON.md). Probability RMSE is the honest, defined version."""
+    y = np.asarray(y_true, dtype=float); p = np.asarray(proba, dtype=float)
+    return round(float(np.sqrt(np.mean((p - y) ** 2))), 4)
 
 
 def save_confusion_matrix(y_true, y_pred, path: str, title: str = "") -> None:
