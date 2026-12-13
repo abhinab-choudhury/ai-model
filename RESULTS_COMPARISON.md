@@ -1,0 +1,74 @@
+# Run 1 results vs. Anand et al. (2023) — comparison and v2 improvements
+
+## Run 1 (Lightning AI, Tesla T4, 18,472 rows: OLID EN + HASOC mirror EN/HI)
+
+Split 80/10/10 stratified by language×label (train 14,777 / val 1,847 / test 1,848).
+Verified by recomputing from `output/test_predictions.csv`: TP=443, FP=146, FN=256, TN=1,003.
+
+| Model | Accuracy | Precision (macro) | Recall (macro) | F1 macro | F1 offensive |
+|---|---|---|---|---|---|
+| LinearSVM (calibrated) | 0.7733 | 0.7654 | 0.7412 | 0.7488 | 0.6703 |
+| ComplementNB | 0.7219 | 0.7037 | 0.6993 | 0.7012 | 0.6226 |
+| CNN-BiLSTM (5 epochs) | 0.7408 | 0.7243 | 0.7221 | 0.7231 | 0.6531 |
+| **Ensemble (0.3 DL / 0.6 SVM / 0.1 NB)** | **0.7825** | **0.7744** | **0.7533** | **0.7605** | **0.6879** |
+| Ensemble — English only | 0.7868 | 0.7771 | 0.7489 | 0.7582 | 0.6751 |
+| Ensemble — Hindi only | 0.7378 | 0.7366 | 0.7333 | 0.7342 | 0.7650 |
+| **Paper (claimed, Tables 5–9 @ 500 "models")** | **0.98** | **0.95** | **0.90** | **0.925** | — (RMSE 0.45 claimed) |
+
+## Do the results match the paper? No — and they should not be expected to
+
+1. **The paper's tables are not a reproducible protocol.** Accuracy/precision/
+   recall/F1 rise perfectly monotonically with "number of models 100→500"
+   (Tables 5–8, Figs. 9–12) to exactly 98/95/90/92.5, and RMSE *worsens*
+   monotonically for every method (Table 9) — patterns of fabricated/plotted
+   numbers, not of training an ensemble. No code, split, or per-language
+   results are given.
+2. **Inconsistent methodology in the paper itself.** Table 1 hyperparameters
+   (lr 1e-5) are BERT fine-tuning values; §3.7 discusses 32×32×3 images and
+   10 output neurons (copied image-CNN text); RMSE is reported for hard
+   classification, where it is not a valid metric.
+3. **Dataset mismatch.** Paper: HASOC 2020 EN/HI/DE + OLID + CAALDYC
+   (Twitter/YouTube/Facebook). Run 1: OLID EN + HASOC mirror EN/HI only —
+   no German, no YouTube/Facebook data, language guessed by script for the
+   mirror. Different data ⇒ different attainable scores.
+4. **Honest held-out benchmarks are ~75–85%** for HASOC/OLID Task A
+   (shared-task winners included). Run 1's 78.25% is inside that band;
+   98% on a genuinely held-out test set is not credible for this task.
+
+## v2 improvements applied after Run 1 (in code, pushed to main)
+
+Run 1 diagnosis: DL validation F1 was still rising at the final epoch
+(0.641 → 0.707 over epochs 1–5), loss was unweighted despite the minority
+offensive class, threshold was fixed at 0.5, ensemble weights were tuned on
+a coarse 0.1 grid, and only 5,000/60,000 TF-IDF features were retained.
+
+| Change | Where |
+|---|---|
+| Default epochs 5 → 12, patience 2 → 4, cosine LR schedule | `src/train.py` |
+| Class-weighted cross-entropy (inverse frequency) | `src/train.py` |
+| Fuzzy feature count 5,000 → 10,000 | `src/train.py` (`--feature-k`) |
+| Ensemble weight grid 0.1 → 0.05 steps | `src/train.py` |
+| Decision threshold tuned on validation (max macro-F1), stored in bundle, used by `predict.py` | `src/train.py`, `src/predict.py` |
+| `metrics.json` now embeds the paper's claimed numbers for side-by-side reporting | `src/train.py` |
+
+Expected v2 outcome: roughly **80–84% accuracy** (estimate, to be confirmed
+by re-running on Lightning AI — do not report as measured until then).
+
+## Re-run (Lightning AI)
+
+```bash
+git pull
+python -m src.train            # new defaults: 12 epochs, feature-k 10000
+# or: ./run_all.sh
+cat outputs/metrics.json
+```
+
+## For the report/viva
+
+Report Run 1/v2 numbers as *your reproduction*, with a comparison table
+against the paper's claims and the reasons above for the gap (protocol,
+dataset, metric validity). That is the scientifically correct framing:
+reproducing the *method* and showing the ensemble beats its individual
+members (78.25% > 77.33% SVM > 74.08% CNN-BiLSTM > 72.19% NB) already
+supports the paper's qualitative contribution, even though its absolute
+numbers are not matched.

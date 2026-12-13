@@ -36,8 +36,8 @@ raw text → preprocessing → TF-IDF → fuzzy feature selection → CNN featur
    ```bash
    pip install -r requirements.txt
    python -m src.download_data
-   python -m src.train --epochs 5                 # all downloaded languages
-   python -m src.train --epochs 5 --languages en  # quick English-only run
+   python -m src.train                            # defaults: 12 epochs (see RESULTS_COMPARISON.md)
+   python -m src.train --languages en             # quick English-only run
    ```
    `src/train.py` auto-selects CUDA when a GPU is present. A full run on a
    T4/L4 takes minutes; the classical-only smoke run is:

@@ -29,6 +29,7 @@ class Predictor:
         with open(out_dir / "ensemble.pkl", "rb") as f:
             self.bundle = pickle.load(f)
         self.w_dl, self.w_svm, self.w_nb = self.bundle.get("ensemble_weights", (0.5, 0.3, 0.2))
+        self.threshold = float(self.bundle.get("threshold", 0.5))
         self.model = None
         ckpt_path = out_dir / "best_model.pt"
         if ckpt_path.exists() and "vocab" in self.bundle:
@@ -70,9 +71,9 @@ if __name__ == "__main__":
             if not t:
                 break
             p = predictor.predict_proba([t])[0]
-            print(f"  offensive proba={p:.3f} -> {'OFFENSIVE' if p >= 0.5 else 'not offensive'}")
+            print(f"  offensive proba={p:.3f} -> {'OFFENSIVE' if p >= predictor.threshold else 'not offensive'}")
     elif args.text:
         for t, p in zip(args.text, predictor.predict_proba(args.text)):
-            print(f"{p:.3f}  {'OFFENSIVE' if p >= 0.5 else 'not'}  {t}")
+            print(f"{p:.3f}  {'OFFENSIVE' if p >= predictor.threshold else 'not'}  {t}")
     else:
         ap.print_help()

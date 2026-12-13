@@ -70,7 +70,12 @@ def train_dl(train_ds, val_ds, args, device, vocab_size: int):
     model = CNNBiLSTM(vocab_size=vocab_size, embed_dim=args.embed_dim,
                       lstm_hidden=args.hidden, dropout=args.dropout).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
-    loss_fn = nn.CrossEntropyLoss()
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
+    # inversely proportional class weights (offensive class is the minority)
+    counts = np.bincount(train_ds.y, minlength=2).astype(float)
+    weights = torch.tensor(counts.sum() / (2.0 * np.maximum(counts, 1)),
+                           dtype=torch.float32, device=device)
+    loss_fn = nn.CrossEntropyLoss(weight=weights)
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
                               num_workers=args.num_workers)
     val_loader = DataLoader(val_ds, batch_size=args.batch_size * 2,
@@ -87,6 +92,7 @@ def train_dl(train_ds, val_ds, args, device, vocab_size: int):
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             total += loss.item()
+        scheduler.step()
         val_proba = dl_predict_proba(model, val_loader, device)
         f1 = compute_metrics(val_ds.y, (val_proba >= 0.5).astype(int))["f1_macro"]
         print(f"  epoch {epoch}: train loss {total/len(train_loader):.4f}  val F1-macro {f1:.4f}")
@@ -100,10 +106,20 @@ def train_dl(train_ds, val_ds, args, device, vocab_size: int):
     return model
 
 
+def tune_threshold(y_val, proba) -> float:
+    """Pick the decision threshold maximising validation macro-F1 (not fixed 0.5)."""
+    best_t, best_f1 = 0.5, -1.0
+    for t in np.arange(0.30, 0.71, 0.01):
+        f1 = compute_metrics(y_val, (proba >= t).astype(int))["f1_macro"]
+        if f1 > best_f1:
+            best_f1, best_t = f1, float(t)
+    return round(best_t, 2)
+
+
 def tune_ensemble_weights(y_val, p_dl, p_svm, p_nb) -> tuple[float, float, float]:
     best, best_w = -1.0, (0.5, 0.3, 0.2)
-    for w_dl in np.arange(0, 1.01, 0.1):
-        for w_svm in np.arange(0, 1.01 - w_dl, 0.1):
+    for w_dl in np.arange(0, 1.01, 0.05):
+        for w_svm in np.arange(0, 1.01 - w_dl, 0.05):
             w_nb = 1.0 - w_dl - w_svm
             blended = w_dl * p_dl + w_svm * p_svm + w_nb * p_nb
             f1 = compute_metrics(y_val, (blended >= 0.5).astype(int))["f1_macro"]
@@ -117,8 +133,9 @@ def main() -> None:
     ap.add_argument("--data", default=str(BASE / "data/processed/all.csv"))
     ap.add_argument("--languages", nargs="+", default=None, help="e.g. en hi de (default: all)")
     ap.add_argument("--output-dir", default=str(BASE / "outputs"))
-    ap.add_argument("--epochs", type=int, default=5)
-    ap.add_argument("--patience", type=int, default=2)
+    ap.add_argument("--epochs", type=int, default=12,
+                    help="run 1 showed val F1 still rising at epoch 5")
+    ap.add_argument("--patience", type=int, default=4)
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--lr", type=float, default=1e-3,
                     help="from-scratch model; paper's 1e-5 is a BERT fine-tuning value")
@@ -127,7 +144,7 @@ def main() -> None:
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--dropout", type=float, default=0.3)
     ap.add_argument("--vocab-size", type=int, default=10000)
-    ap.add_argument("--feature-k", type=int, default=5000, help="top TF-IDF features kept")
+    ap.add_argument("--feature-k", type=int, default=10000, help="top TF-IDF features kept")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--num-workers", type=int, default=2)
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
@@ -200,19 +217,29 @@ def main() -> None:
                                   probs_val["svm"], probs_val["nb"])
         print(f"  weights (dl, svm, nb) = {w}")
         bundle["ensemble_weights"] = w
+        ens_val = w[0] * probs_val["dl"] + w[1] * probs_val["svm"] + w[2] * probs_val["nb"]
         ens_test = w[0] * probs_test["dl"] + w[1] * probs_test["svm"] + w[2] * probs_test["nb"]
     else:
         print("[3-4/4] DL skipped (--skip-dl); ensemble = SVM/NB average")
         bundle["ensemble_weights"] = (0.0, 0.5, 0.5)
+        ens_val = 0.5 * probs_val["svm"] + 0.5 * probs_val["nb"]
         ens_test = 0.5 * probs_test["svm"] + 0.5 * probs_test["nb"]
 
-    ens_pred = (ens_test >= 0.5).astype(int)
+    threshold = tune_threshold(val_df["label"].values, ens_val)
+    bundle["threshold"] = threshold
+    print(f"  decision threshold (tuned on val) = {threshold}")
+    ens_pred = (ens_test >= threshold).astype(int)
     results["ensemble"] = compute_metrics(test_df["label"], ens_pred)
     per_lang = {}
     for lang in sorted(test_df["language"].unique()):
         mask = np.where(test_df["language"].values == lang)[0]
         per_lang[lang] = compute_metrics(test_df["label"].values[mask], ens_pred[mask])
     results["ensemble_per_language"] = per_lang
+    results["decision_threshold"] = threshold
+    results["paper_claimed"] = {"accuracy": 0.98, "precision": 0.95, "recall": 0.90,
+                                "f1": 0.925, "rmse": 0.45,
+                                "note": "Anand et al. Tables 5-9 at 500 models; "
+                                        "not reproducible under an honest held-out protocol"}
     print(f"  ensemble: {results['ensemble']}")
     print(f"  per-language: {per_lang}")
 
